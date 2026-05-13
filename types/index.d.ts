@@ -914,6 +914,20 @@ declare namespace PptxGenJS {
 	export type HexColor = string
 	export type ThemeColor = 'tx1' | 'tx2' | 'bg1' | 'bg2' | 'accent1' | 'accent2' | 'accent3' | 'accent4' | 'accent5' | 'accent6'
 	export type Color = HexColor | ThemeColor
+	export interface TextHighlightProps {
+		/**
+		 * Highlight color
+		 * - `HexColor` or `ThemeColor`
+		 * @example 'FFFF00' // yellow
+		 */
+		color: Color
+		/**
+		 * Highlight transparency (percent)
+		 * - range: 0-100
+		 * @default 0
+		 */
+		transparency?: number
+	}
 	export type Margin = number | [number, number, number, number]
 	export type HAlign = 'left' | 'center' | 'right' | 'justify'
 	export type VAlign = 'top' | 'middle' | 'bottom'
@@ -1194,8 +1208,9 @@ declare namespace PptxGenJS {
 		/**
 		 * Text highlight color (hex format)
 		 * @example 'FFFF00' // yellow
+		 * @example { color: 'FFFF00', transparency: 50 } // yellow, 50% transparent
 		 */
-		highlight?: HexColor
+		highlight?: HexColor | TextHighlightProps
 		/**
 		 * italic style
 		 * @default false

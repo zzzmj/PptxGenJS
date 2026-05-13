@@ -1,4 +1,4 @@
-/* PptxGenJS 4.0.1 @ 2025-06-25T23:35:35.096Z */
+/* PptxGenJS 4.0.1 @ 2026-05-13T06:25:23.639Z */
 'use strict';
 
 var JSZip = require('jszip');
@@ -779,6 +779,31 @@ function createGlowElement(options, defaults) {
     strXml += createColorElement(color, `<a:alpha val="${opacity}"/>`);
     strXml += '</a:glow>';
     return strXml;
+}
+/**
+ * Creates `a:gradFill` element for text run fills.
+ * @param {TextGradientProps} grad gradient properties
+ * @returns {string} XML string
+ * @see http://officeopenxml.com/drwSp-GradFill.php
+ */
+function createGradFillElement(grad) {
+    const stops = (grad.stops || []).slice().sort((a, b) => a.position - b.position);
+    if (stops.length < 2) {
+        console.warn('Text gradient requires at least 2 stops; falling back to empty fill');
+        return '';
+    }
+    const rotWithShape = grad.rotateWithShape === false ? '0' : '1';
+    const gsXml = stops.map(stop => {
+        const pos = Math.round(Math.max(0, Math.min(100, stop.position)) * 1000);
+        const alphaXml = stop.transparency
+            ? `<a:alpha val="${Math.round((100 - stop.transparency) * 1000)}"/>`
+            : '';
+        return `<a:gs pos="${pos}">${createColorElement(stop.color, alphaXml)}</a:gs>`;
+    }).join('');
+    // PPT angle unit = 1/60000 of a degree; normalize any value into [0, 360)
+    const angDeg = ((grad.angle || 0) % 360 + 360) % 360;
+    const ang = Math.round(angDeg * 60000);
+    return `<a:gradFill flip="none" rotWithShape="${rotWithShape}"><a:gsLst>${gsXml}</a:gsLst><a:lin ang="${ang}" scaled="0"/></a:gradFill>`;
 }
 /**
  * Create color selection
@@ -1959,19 +1984,10 @@ function addImageDefinition(target, opt) {
     }
     // STEP 1: Set extension
     // NOTE: Split to address URLs with params (eg: `path/brent.jpg?someParam=true`)
-    let strImgExtn = (strImagePath
-        .substring(strImagePath.lastIndexOf('/') + 1)
-        .split('?')[0]
-        .split('.')
-        .pop()
-        .split('#')[0] || 'png').toLowerCase();
-    // However, pre-encoded images can be whatever mime-type they want (and good for them!)
-    if (strImageData && /image\/(\w+);/.exec(strImageData) && /image\/(\w+);/.exec(strImageData).length > 0) {
-        strImgExtn = /image\/(\w+);/.exec(strImageData)[1];
-    }
-    else if (strImageData === null || strImageData === void 0 ? void 0 : strImageData.toLowerCase().includes('image/svg+xml')) {
-        strImgExtn = 'svg';
-    }
+    let strImgExtn = getFileExtension(strImagePath, strImageData).toLowerCase();
+    // 规范化: PPT 需要 jpeg 而不是 jpg
+    if (strImgExtn === 'jpg')
+        strImgExtn = 'jpeg';
     // STEP 2: Set type/path
     newObject._type = SLIDE_OBJECT_TYPES.image;
     newObject.image = strImagePath || 'preencoded.png';
@@ -2088,7 +2104,17 @@ function addMediaDefinition(target, opt) {
     }
     // FIXME: 20190707
     // strType = strData ? strData.split(';')[0].split('/')[0] : strType
-    strExtn = opt.extn || (strData ? strData.split(';')[0].split('/')[1] : strPath.split('.').pop()) || 'mp3';
+    // 新逻辑: 使用辅助函数解析后缀
+    let rawExt = getFileExtension(strPath, strData);
+    // 如果没解析出来，给一个默认值 (根据 strType 稍微智能一点，或者默认 mp3)
+    if (!rawExt) {
+        rawExt = 'mp3';
+    }
+    // 规范化: ppt 一般需要 jpeg 而不是 jpg
+    if (rawExt === 'jpg')
+        rawExt = 'jpeg';
+    // 优先使用用户传入的 extn，否则使用解析出来的
+    strExtn = opt.extn || rawExt;
     // STEP 2: Set type, media
     slideData.mtype = strType;
     slideData.media = strPath || 'preencoded.mov';
@@ -2642,6 +2668,38 @@ function addPlaceholdersToSlideLayouts(slide) {
 }
 /* -------------------------------------------------------------------------------- */
 /**
+ * 辅助函数：更强健的获取图片扩展名
+ */
+function getFileExtension(path, data) {
+    // 1. 尝试从 Base64 Data URI 中获取 MIME type
+    if (data && data.startsWith('data:')) {
+        // 注意：正则增加了 [+] 以支持 image/svg+xml
+        const match = data.match(/^data:image\/([a-zA-Z0-9-+]+);/i);
+        if (match && match[1]) {
+            const ext = match[1].toLowerCase();
+            // 特殊处理: 如果是 svg+xml，返回 svg 作为文件后缀
+            return ext === 'svg+xml' ? 'svg' : ext;
+        }
+    }
+    // 2. 尝试从 URL 参数中解析 OSS/CDN 的转换格式
+    if (path) {
+        const ossMatch = path.match(/format,([a-zA-Z0-9]+)/);
+        if (ossMatch && ossMatch[1])
+            return ossMatch[1];
+        const fmtMatch = path.match(/[?&]fmt=([a-zA-Z0-9]+)/);
+        if (fmtMatch && fmtMatch[1])
+            return fmtMatch[1];
+    }
+    // 3. 标准做法：去除 URL 参数，获取文件后缀
+    if (path) {
+        const cleanPath = path.split('?')[0].split('#')[0]; // 同时去除 ? 和 #
+        const ext = cleanPath.split('.').pop();
+        if (ext && ext !== cleanPath)
+            return ext;
+    }
+    return '';
+}
+/**
  * Adds a background image or color to a slide definition.
  * @param {BackgroundProps} props - color string or an object with image definition
  * @param {PresSlide} target - slide object that the background is set to
@@ -2667,11 +2725,17 @@ function addBackgroundDefinition(props, target) {
         target.background.color = target.background.fill;
     // B: Handle media
     if (props && (props.path || props.data)) {
-        // Allow the use of only the data key (`path` isnt reqd)
-        props.path = props.path || 'preencoded.png';
-        let strImgExtn = (props.path.split('.').pop() || 'png').split('?')[0]; // Handle "blah.jpg?width=540" etc.
+        // --------------- 修改开始 ---------------
+        // 使用新的辅助函数获取原始扩展名
+        const rawExt = getFileExtension(props.path, props.data).toLowerCase();
+        // 规范化扩展名 (PPT 对 jpg 的处理比较特殊)
+        let strImgExtn = rawExt;
         if (strImgExtn === 'jpg')
-            strImgExtn = 'jpeg'; // base64-encoded jpg's come out as "data:image/jpeg;base64,/9j/[...]", so correct exttnesion to avoid content warnings at PPT startup
+            strImgExtn = 'jpeg';
+        // 如果解析出来是 webp (且没有被 OSS 转为 png)，但在 PPT 中 webp 支持较差，
+        // 你可能需要在这里做额外的处理或警告，但如果 OSS 已经转了 format,png，
+        // 上面的 getImageExtension 就会返回 'png'，从而解决了你的问题。
+        // --------------- 修改结束 ---------------
         target._relsMedia = target._relsMedia || [];
         const intRels = target._relsMedia.length + 1;
         // NOTE: `Target` cannot have spaces (eg:"Slide 1-image-1.jpg") or a "presentation is corrupt" warning comes up
@@ -4826,6 +4890,10 @@ function createLineCap(lineCap) {
 /**
  * PptxGenJS: Media Methods
  */
+// 1x1 transparent PNG used as a silent placeholder when media fails to load.
+// Chosen over the visible `IMG_BROKEN` icon so a single broken asset doesn't
+// visually disrupt the slide — the failure is surfaced via console.warn instead.
+const IMG_LOAD_FAIL_PLACEHOLDER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
 /**
  * Encode Image/Audio/Video into base64
  * @param {PresSlide | SlideLayout} layout - slide layout
@@ -4881,35 +4949,41 @@ function encodeSlideMediaRels(layout) {
                     return 'done';
                 }
                 catch (ex) {
-                    rel.data = IMG_BROKEN;
-                    candidateRels
-                        .filter(dupe => dupe.isDuplicate && dupe.path === rel.path)
-                        .forEach(dupe => (dupe.data = rel.data));
-                    throw new Error(`ERROR: Unable to read media: "${rel.path}"\n${String(ex)}`);
+                    return usePlaceholderImage(rel, candidateRels, String(ex));
                 }
             }
             // ────────────  NODE HTTP(S)  ────────────
             if (isNode && https && rel.path.startsWith('http')) {
                 return yield new Promise((resolve, reject) => {
+                    // Guard against double-settle: both the request-level and response-level
+                    // `error` events can fire for the same failure.
+                    let settled = false;
+                    const settleWithPlaceholder = (reason) => {
+                        if (settled)
+                            return;
+                        settled = true;
+                        resolve(usePlaceholderImage(rel, candidateRels, reason));
+                    };
                     https.get(rel.path, res => {
+                        if (res.statusCode && res.statusCode >= 400) {
+                            settleWithPlaceholder(`https.get: ${rel.path} (${res.statusCode})`);
+                            return;
+                        }
                         let raw = '';
                         res.setEncoding('binary'); // IMPORTANT: Only binary encoding works
                         res.on('data', chunk => (raw += chunk));
                         res.on('end', () => {
+                            if (settled)
+                                return;
+                            settled = true;
                             rel.data = Buffer.from(raw, 'binary').toString('base64');
                             candidateRels
                                 .filter(dupe => dupe.isDuplicate && dupe.path === rel.path)
                                 .forEach(dupe => (dupe.data = rel.data));
                             resolve('done');
                         });
-                        res.on('error', () => {
-                            rel.data = IMG_BROKEN;
-                            candidateRels
-                                .filter(dupe => dupe.isDuplicate && dupe.path === rel.path)
-                                .forEach(dupe => (dupe.data = rel.data));
-                            reject(new Error(`ERROR! Unable to load image (https.get): ${rel.path}`));
-                        });
-                    });
+                        res.on('error', () => settleWithPlaceholder(`https.get: ${rel.path}`));
+                    }).on('error', () => settleWithPlaceholder(`https.get: ${rel.path}`));
                 });
             }
             // ────────────  BROWSER  ────────────
@@ -4917,6 +4991,10 @@ function encodeSlideMediaRels(layout) {
                 // A: build request
                 const xhr = new XMLHttpRequest();
                 xhr.onload = () => {
+                    if (xhr.status >= 400) {
+                        resolve(usePlaceholderImage(rel, candidateRels, `xhr.onload: ${rel.path} (${xhr.status})`));
+                        return;
+                    }
                     const reader = new FileReader();
                     reader.onloadend = () => {
                         rel.data = reader.result;
@@ -4935,11 +5013,7 @@ function encodeSlideMediaRels(layout) {
                     reader.readAsDataURL(xhr.response);
                 };
                 xhr.onerror = () => {
-                    rel.data = IMG_BROKEN;
-                    candidateRels
-                        .filter(dupe => dupe.isDuplicate && dupe.path === rel.path)
-                        .forEach(dupe => (dupe.data = rel.data));
-                    reject(new Error(`ERROR! Unable to load image (xhr.onerror): ${rel.path}`));
+                    resolve(usePlaceholderImage(rel, candidateRels, `xhr.onerror: ${rel.path}`));
                 };
                 // B: execute request
                 xhr.open('GET', rel.path);
@@ -4959,7 +5033,7 @@ function encodeSlideMediaRels(layout) {
                 yield loadNodeDeps();
             if (isNode && fs) {
                 // console.log('Sorry, SVG is not supported in Node (more info: https://github.com/gitbrent/PptxGenJS/issues/401)')
-                rel.data = IMG_BROKEN;
+                // rel.data = await svgToPng(rel.path)
                 imageProms.push(Promise.resolve('done'));
             }
             else {
@@ -5003,12 +5077,26 @@ function createSvgPngPreview(rel) {
                 canvas = null;
             };
             image.onerror = () => {
-                rel.data = IMG_BROKEN;
-                reject(new Error(`ERROR! Unable to load image (image.onerror): ${rel.path}`));
+                resolve(usePlaceholderImage(rel, [], `createSvgPngPreview: ${rel.path}`));
             };
             // C: Load image
             image.src = typeof rel.data === 'string' ? rel.data : IMG_BROKEN;
         });
+    });
+}
+function usePlaceholderImage(rel, candidateRels, reason) {
+    console.warn(`WARN: Unable to load image, using placeholder: ${rel.path}${reason ? ` (${reason})` : ''}`);
+    setPlaceholderImage(rel, candidateRels, IMG_LOAD_FAIL_PLACEHOLDER);
+    return 'done';
+}
+function setPlaceholderImage(rel, candidateRels, data) {
+    const originalPath = rel.path;
+    const target = rel.Target.replace(/\.[^.\/]+$/, '.png');
+    [rel, ...candidateRels.filter(dupe => dupe.isDuplicate && dupe.path === originalPath)].forEach(item => {
+        item.type = 'image/png';
+        item.extn = 'png';
+        item.data = data;
+        item.Target = target;
     });
 }
 /**
@@ -5946,14 +6034,22 @@ function genXmlTextRunProperties(opts, isDefault) {
     runProps += opts.charSpacing ? ` spc="${Math.round(opts.charSpacing * 100)}" kern="0"` : ''; // IMPORTANT: Also disable kerning; otherwise text won't actually expand
     runProps += ' dirty="0">';
     // Color / Font / Highlight / Outline are children of <a:rPr>, so add them now before closing the runProperties tag
-    if (opts.color || opts.fontFace || opts.outline || (typeof opts.underline === 'object' && opts.underline.color)) {
+    if (opts.color || opts.gradient || opts.fontFace || opts.highlight || opts.outline || (typeof opts.underline === 'object' && opts.underline.color)) {
         if (opts.outline && typeof opts.outline === 'object') {
             runProps += `<a:ln w="${valToPts(opts.outline.size || 0.75)}">${genXmlColorSelection(opts.outline.color || 'FFFFFF')}</a:ln>`;
         }
-        if (opts.color)
+        // Gradient fill takes precedence over solid color (mutually exclusive children of a:rPr)
+        if (opts.gradient)
+            runProps += createGradFillElement(opts.gradient);
+        else if (opts.color)
             runProps += genXmlColorSelection({ color: opts.color, transparency: opts.transparency });
-        if (opts.highlight)
-            runProps += `<a:highlight>${createColorElement(opts.highlight)}</a:highlight>`;
+        if (opts.highlight) {
+            const highlightColor = typeof opts.highlight === 'string' ? opts.highlight : opts.highlight.color;
+            const highlightAlpha = typeof opts.highlight === 'string' || !opts.highlight.transparency
+                ? ''
+                : `<a:alpha val="${Math.round((100 - opts.highlight.transparency) * 1000)}"/>`;
+            runProps += `<a:highlight>${createColorElement(highlightColor, highlightAlpha)}</a:highlight>`;
+        }
         if (typeof opts.underline === 'object' && opts.underline.color)
             runProps += `<a:uFill>${genXmlColorSelection(opts.underline.color)}</a:uFill>`;
         if (opts.glow)
