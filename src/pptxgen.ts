@@ -80,6 +80,7 @@ import {
 import {
 	AddSlideProps,
 	IPresentationProps,
+	ISlideRelMedia,
 	PresLayout,
 	PresSlide,
 	SectionProps,
@@ -416,12 +417,64 @@ export default class PptxGenJS implements IPresentationProps {
 	}
 
 	/**
+	 * Find duplicate embedded images across slides/layouts and reuse the first media Target.
+	 * Keeps audio/video/SVG untouched because those can have paired rels or preview images.
+	 */
+	private readonly dedupeImageMediaRels = (): void => {
+		const imageBuckets = new Map<string, Array<{ data: string, target: string }>>()
+		const targets = [...this.slideLayouts, ...this.slides, this.masterSlide]
+
+		targets.forEach(target => {
+			target._relsMedia.forEach(rel => {
+				if (!this.isDedupeImageRel(rel)) return
+
+				const data = this.getRelDataBody(rel)
+				if (!data) return
+
+				const key = `${rel.type}|${rel.extn}|${data.length}|${this.hashString(data)}`
+				const bucket = imageBuckets.get(key) || []
+				const dupe = bucket.filter(item => item.data === data)[0]
+
+				if (dupe) {
+					rel.isDuplicate = true
+					rel.Target = dupe.target
+				} else {
+					bucket.push({ data, target: rel.Target })
+					imageBuckets.set(key, bucket)
+				}
+			})
+		})
+	}
+
+	private readonly isDedupeImageRel = (rel: ISlideRelMedia): boolean =>
+		!!rel &&
+		typeof rel.data === 'string' &&
+		rel.type.toLowerCase().indexOf('image/') === 0 &&
+		rel.type.toLowerCase() !== 'image/svg+xml' &&
+		rel.extn !== 'svg' &&
+		!rel.isSvgPng
+
+	private readonly getRelDataBody = (rel: ISlideRelMedia): string => {
+		const data = typeof rel.data === 'string' ? rel.data : ''
+		return data.indexOf(',') >= 0 ? data.split(',').pop() : data
+	}
+
+	private readonly hashString = (str: string): string => {
+		let hash = 2166136261
+		for (let idx = 0; idx < str.length; idx++) {
+			hash ^= str.charCodeAt(idx)
+			hash = Math.imul(hash, 16777619)
+		}
+		return (hash >>> 0).toString(16)
+	}
+
+	/**
 	 * Create all chart and media rels for this Presentation
 	 * @param {PresSlide | SlideLayout} slide - slide with rels
 	 * @param {JSZip} zip - JSZip instance
 	 * @param {Promise<string>[]} chartPromises - promise array
 	 */
-	private readonly createChartMediaRels = (slide: PresSlide | SlideLayout, zip: JSZip, chartPromises: Promise<string>[]): void => {
+	private readonly createChartMediaRels = (slide: PresSlide | SlideLayout, zip: JSZip, chartPromises: Promise<string>[], mediaPaths: Set<string>): void => {
 		slide._relsChart.forEach(rel => chartPromises.push(genCharts.createExcelWorksheet(rel, zip)))
 		slide._relsMedia.forEach(rel => {
 			if (rel.type !== 'online' && rel.type !== 'hyperlink') {
@@ -434,7 +487,11 @@ export default class PptxGenJS implements IPresentationProps {
 				else if (!data.includes(';')) data = 'image/png;' + data
 
 				// C: Add media
-				zip.file(rel.Target.replace('..', 'ppt'), data.split(',').pop(), { base64: true })
+				const mediaPath = rel.Target.replace('..', 'ppt')
+				if (!mediaPaths.has(mediaPath)) {
+					zip.file(mediaPath, data.split(',').pop(), { base64: true })
+					mediaPaths.add(mediaPath)
+				}
 			}
 		})
 	}
@@ -492,6 +549,8 @@ export default class PptxGenJS implements IPresentationProps {
 
 		// STEP 2: Wait for Promises (if any) then generate the PPTX file
 		return await Promise.all(arrMediaPromises).then(async () => {
+			this.dedupeImageMediaRels()
+
 			// A: Add empty placeholder objects to slides that don't already have them
 			this.slides.forEach(slide => {
 				if (slide._slideLayout) genObj.addPlaceholdersToSlideLayouts(slide)
@@ -539,13 +598,14 @@ export default class PptxGenJS implements IPresentationProps {
 			zip.file('ppt/notesMasters/_rels/notesMaster1.xml.rels', genXml.makeXmlNotesMasterRel())
 
 			// D: Create all Rels (images, media, chart data)
+			const mediaPaths = new Set<string>()
 			this.slideLayouts.forEach(layout => {
-				this.createChartMediaRels(layout, zip, arrChartPromises)
+				this.createChartMediaRels(layout, zip, arrChartPromises, mediaPaths)
 			})
 			this.slides.forEach(slide => {
-				this.createChartMediaRels(slide, zip, arrChartPromises)
+				this.createChartMediaRels(slide, zip, arrChartPromises, mediaPaths)
 			})
-			this.createChartMediaRels(this.masterSlide, zip, arrChartPromises)
+			this.createChartMediaRels(this.masterSlide, zip, arrChartPromises, mediaPaths)
 
 			// E: Wait for Promises (if any) then generate the PPTX file
 			return await Promise.all(arrChartPromises).then(async () => {
@@ -554,7 +614,7 @@ export default class PptxGenJS implements IPresentationProps {
 					return await zip.generateAsync({ type: 'nodebuffer', compression: props.compression ? 'DEFLATE' : 'STORE' })
 				} else if (props.outputType) {
 					// B: Node [fs]: Output type user option or default
-					return await zip.generateAsync({ type: props.outputType })
+					return await zip.generateAsync({ type: props.outputType, compression: props.compression ? 'DEFLATE' : 'STORE' })
 				} else {
 					// C: Browser: Output blob as app/ms-pptx
 					return await zip.generateAsync({ type: 'blob', compression: props.compression ? 'DEFLATE' : 'STORE' })

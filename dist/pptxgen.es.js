@@ -1,4 +1,4 @@
-/* PptxGenJS 4.0.1 @ 2026-05-13T06:25:23.969Z */
+/* PptxGenJS 4.0.1 @ 2026-05-15T07:04:39.789Z */
 import JSZip from 'jszip';
 
 /******************************************************************************
@@ -7039,12 +7039,58 @@ class PptxGenJS {
             this.slideLayouts.filter(layout => layout._name === DEF_PRES_LAYOUT_NAME)[0]._slideNumberProps = slideNum;
         };
         /**
+         * Find duplicate embedded images across slides/layouts and reuse the first media Target.
+         * Keeps audio/video/SVG untouched because those can have paired rels or preview images.
+         */
+        this.dedupeImageMediaRels = () => {
+            const imageBuckets = new Map();
+            const targets = [...this.slideLayouts, ...this.slides, this.masterSlide];
+            targets.forEach(target => {
+                target._relsMedia.forEach(rel => {
+                    if (!this.isDedupeImageRel(rel))
+                        return;
+                    const data = this.getRelDataBody(rel);
+                    if (!data)
+                        return;
+                    const key = `${rel.type}|${rel.extn}|${data.length}|${this.hashString(data)}`;
+                    const bucket = imageBuckets.get(key) || [];
+                    const dupe = bucket.filter(item => item.data === data)[0];
+                    if (dupe) {
+                        rel.isDuplicate = true;
+                        rel.Target = dupe.target;
+                    }
+                    else {
+                        bucket.push({ data, target: rel.Target });
+                        imageBuckets.set(key, bucket);
+                    }
+                });
+            });
+        };
+        this.isDedupeImageRel = (rel) => !!rel &&
+            typeof rel.data === 'string' &&
+            rel.type.toLowerCase().indexOf('image/') === 0 &&
+            rel.type.toLowerCase() !== 'image/svg+xml' &&
+            rel.extn !== 'svg' &&
+            !rel.isSvgPng;
+        this.getRelDataBody = (rel) => {
+            const data = typeof rel.data === 'string' ? rel.data : '';
+            return data.indexOf(',') >= 0 ? data.split(',').pop() : data;
+        };
+        this.hashString = (str) => {
+            let hash = 2166136261;
+            for (let idx = 0; idx < str.length; idx++) {
+                hash ^= str.charCodeAt(idx);
+                hash = Math.imul(hash, 16777619);
+            }
+            return (hash >>> 0).toString(16);
+        };
+        /**
          * Create all chart and media rels for this Presentation
          * @param {PresSlide | SlideLayout} slide - slide with rels
          * @param {JSZip} zip - JSZip instance
          * @param {Promise<string>[]} chartPromises - promise array
          */
-        this.createChartMediaRels = (slide, zip, chartPromises) => {
+        this.createChartMediaRels = (slide, zip, chartPromises, mediaPaths) => {
             slide._relsChart.forEach(rel => chartPromises.push(createExcelWorksheet(rel, zip)));
             slide._relsMedia.forEach(rel => {
                 if (rel.type !== 'online' && rel.type !== 'hyperlink') {
@@ -7058,7 +7104,11 @@ class PptxGenJS {
                     else if (!data.includes(';'))
                         data = 'image/png;' + data;
                     // C: Add media
-                    zip.file(rel.Target.replace('..', 'ppt'), data.split(',').pop(), { base64: true });
+                    const mediaPath = rel.Target.replace('..', 'ppt');
+                    if (!mediaPaths.has(mediaPath)) {
+                        zip.file(mediaPath, data.split(',').pop(), { base64: true });
+                        mediaPaths.add(mediaPath);
+                    }
                 }
             });
         };
@@ -7109,6 +7159,7 @@ class PptxGenJS {
             arrMediaPromises = arrMediaPromises.concat(encodeSlideMediaRels(this.masterSlide));
             // STEP 2: Wait for Promises (if any) then generate the PPTX file
             return yield Promise.all(arrMediaPromises).then(() => __awaiter(this, void 0, void 0, function* () {
+                this.dedupeImageMediaRels();
                 // A: Add empty placeholder objects to slides that don't already have them
                 this.slides.forEach(slide => {
                     if (slide._slideLayout)
@@ -7154,13 +7205,14 @@ class PptxGenJS {
                 zip.file('ppt/notesMasters/notesMaster1.xml', makeXmlNotesMaster());
                 zip.file('ppt/notesMasters/_rels/notesMaster1.xml.rels', makeXmlNotesMasterRel());
                 // D: Create all Rels (images, media, chart data)
+                const mediaPaths = new Set();
                 this.slideLayouts.forEach(layout => {
-                    this.createChartMediaRels(layout, zip, arrChartPromises);
+                    this.createChartMediaRels(layout, zip, arrChartPromises, mediaPaths);
                 });
                 this.slides.forEach(slide => {
-                    this.createChartMediaRels(slide, zip, arrChartPromises);
+                    this.createChartMediaRels(slide, zip, arrChartPromises, mediaPaths);
                 });
-                this.createChartMediaRels(this.masterSlide, zip, arrChartPromises);
+                this.createChartMediaRels(this.masterSlide, zip, arrChartPromises, mediaPaths);
                 // E: Wait for Promises (if any) then generate the PPTX file
                 return yield Promise.all(arrChartPromises).then(() => __awaiter(this, void 0, void 0, function* () {
                     if (props.outputType === 'STREAM') {
@@ -7169,7 +7221,7 @@ class PptxGenJS {
                     }
                     else if (props.outputType) {
                         // B: Node [fs]: Output type user option or default
-                        return yield zip.generateAsync({ type: props.outputType });
+                        return yield zip.generateAsync({ type: props.outputType, compression: props.compression ? 'DEFLATE' : 'STORE' });
                     }
                     else {
                         // C: Browser: Output blob as app/ms-pptx
