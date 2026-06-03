@@ -83,25 +83,29 @@ export function encodeSlideMediaRels(layout: PresSlide | SlideLayout): Array<Pro
 								settled = true
 								resolve(usePlaceholderImage(rel, candidateRels, reason))
 							}
-							https.get(rel.path, res => {
-								if (res.statusCode && res.statusCode >= 400) {
-									settleWithPlaceholder(`https.get: ${rel.path} (${res.statusCode})`)
-									return
-								}
-								let raw = ''
-								res.setEncoding('binary') // IMPORTANT: Only binary encoding works
-								res.on('data', chunk => (raw += chunk))
-								res.on('end', () => {
-									if (settled) return
-									settled = true
-									rel.data = Buffer.from(raw, 'binary').toString('base64')
-									candidateRels
-										.filter(dupe => dupe.isDuplicate && dupe.path === rel.path)
-										.forEach(dupe => (dupe.data = rel.data))
-									resolve('done')
-								})
-								res.on('error', () => settleWithPlaceholder(`https.get: ${rel.path}`))
-							}).on('error', () => settleWithPlaceholder(`https.get: ${rel.path}`))
+							try {
+								https.get(rel.path, res => {
+									if (res.statusCode && res.statusCode >= 400) {
+										settleWithPlaceholder(`https.get: ${rel.path} (${res.statusCode})`)
+										return
+									}
+									let raw = ''
+									res.setEncoding('binary') // IMPORTANT: Only binary encoding works
+									res.on('data', chunk => (raw += chunk))
+									res.on('end', () => {
+										if (settled) return
+										settled = true
+										rel.data = Buffer.from(raw, 'binary').toString('base64')
+										candidateRels
+											.filter(dupe => dupe.isDuplicate && dupe.path === rel.path)
+											.forEach(dupe => (dupe.data = rel.data))
+										resolve('done')
+									})
+									res.on('error', () => settleWithPlaceholder(`https.get: ${rel.path}`))
+								}).on('error', () => settleWithPlaceholder(`https.get: ${rel.path}`))
+							} catch (ex) {
+								settleWithPlaceholder(`https.get: ${rel.path} (${String(ex)})`)
+							}
 						})
 					}
 
