@@ -44,6 +44,11 @@ import {
 	valToPts,
 } from './gen-utils'
 
+// Browser line-height multipliers are based on the font size, while Office's
+// percentage line spacing is based on its roughly 1.2x "single" line box.
+const CSS_NORMAL_LINE_HEIGHT = 1.2
+const EAST_ASIAN_TEXT_RE = /[\u2E80-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/
+
 const ImageSizingXml = {
 	cover: function (imgSize: { w: number, h: number }, boxDim: { w: number, h: number, x: number, y: number }) {
 		const imgRatio = imgSize.h / imgSize.w
@@ -866,7 +871,8 @@ function genXmlParagraphProperties (textObj: ISlideObject | TextProps, isDefault
 		if (textObj.options.lineSpacing) {
 			strXmlLnSpc = `<a:lnSpc><a:spcPts val="${Math.round(textObj.options.lineSpacing * 100)}"/></a:lnSpc>`
 		} else if (textObj.options.lineSpacingMultiple) {
-			strXmlLnSpc = `<a:lnSpc><a:spcPct val="${Math.round(textObj.options.lineSpacingMultiple * 100000)}"/></a:lnSpc>`
+			const officeLineSpacing = textObj.options.lineSpacingMultiple / CSS_NORMAL_LINE_HEIGHT
+			strXmlLnSpc = `<a:lnSpc><a:spcPct val="${Math.round(officeLineSpacing * 100000)}"/></a:lnSpc>`
 		}
 
 		// OPTION: indent
@@ -1268,11 +1274,27 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 	// STEP 6: Loop over each line and create paragraph props, text run, etc.
 	arrLines.forEach(line => {
 		let reqsClosingFontSize = false
+		const requiresEastAsianRunBreaks = line.length > 1 && line.some(textObj => EAST_ASIAN_TEXT_RE.test(textObj.text))
 
 		// A: Start paragraph, add paraProps
 		strSlideXml += '<a:p>'
-		// NOTE: `rtlMode` is like other opts, its propagated up to each text:options, so just check the 1st one
-		let paragraphPropXml = `<a:pPr ${line[0].options?.rtlMode ? ' rtl="1" ' : ''}`
+		const paragraphTextObj = {
+			...line[0],
+			options: {
+				...line[0].options,
+				align: line[0].options.align ?? opts.align,
+				lineSpacing: line[0].options.lineSpacing ?? opts.lineSpacing,
+				lineSpacingMultiple: line[0].options.lineSpacingMultiple ?? opts.lineSpacingMultiple,
+				indentLevel: line[0].options.indentLevel ?? opts.indentLevel,
+				paraSpaceBefore: line[0].options.paraSpaceBefore ?? opts.paraSpaceBefore,
+				paraSpaceAfter: line[0].options.paraSpaceAfter ?? opts.paraSpaceAfter,
+				bullet: line[0].options.bullet ?? opts.bullet,
+				rtlMode: line[0].options.rtlMode ?? opts.rtlMode,
+				tabStops: line[0].options.tabStops ?? opts.tabStops,
+			},
+		}
+		const paragraphPropXml = genXmlParagraphProperties(paragraphTextObj, false)
+		strSlideXml += paragraphPropXml.replace('<a:pPr></a:pPr>', '') // IMPORTANT: Empty "pPr" blocks will generate needs-repair/corrupt msg
 
 		// B: Start paragraph, loop over lines and add text runs
 		line.forEach((textObj, idx) => {
@@ -1284,17 +1306,7 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 				strSlideXml += '<a:br/>'
 			}
 
-			// B: Inherit pPr-type options from parent shape's `options`
-			textObj.options.align = textObj.options.align || opts.align
-			textObj.options.lineSpacing = textObj.options.lineSpacing || opts.lineSpacing
-			textObj.options.lineSpacingMultiple = textObj.options.lineSpacingMultiple || opts.lineSpacingMultiple
-			textObj.options.indentLevel = textObj.options.indentLevel || opts.indentLevel
-			textObj.options.paraSpaceBefore = textObj.options.paraSpaceBefore || opts.paraSpaceBefore
-			textObj.options.paraSpaceAfter = textObj.options.paraSpaceAfter || opts.paraSpaceAfter
-			paragraphPropXml = genXmlParagraphProperties(textObj, false)
-
-			strSlideXml += paragraphPropXml.replace('<a:pPr></a:pPr>', '') // IMPORTANT: Empty "pPr" blocks will generate needs-repair/corrupt msg
-			// C: Inherit any main options (color, fontSize, etc.)
+			// B: Inherit any main options (color, fontSize, etc.)
 			// NOTE: We only pass the text.options to genXmlTextRun (not the Slide.options),
 			// so the run building function cant just fallback to Slide.color, therefore, we need to do that here before passing options below.
 			// FILTER RULE: Hyperlinks should not inherit `color` from main options (let PPT default to local color, eg: blue on MacOS)
@@ -1304,10 +1316,18 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 				if (key !== 'bullet' && !textObj.options[key]) textObj.options[key] = val
 			})
 
-			// D: Add formatted textrun
-			strSlideXml += genXmlTextRun(textObj)
+			// C: Some non-PowerPoint renderers treat a styled CJK run as an indivisible
+			// word. Character-level runs preserve the same formatting while exposing
+			// the line-break opportunities used by browser layout engines.
+			if (requiresEastAsianRunBreaks && EAST_ASIAN_TEXT_RE.test(textObj.text)) {
+				strSlideXml += Array.from(textObj.text)
+					.map(text => genXmlTextRun({ ...textObj, text }))
+					.join('')
+			} else {
+				strSlideXml += genXmlTextRun(textObj)
+			}
 
-			// E: Flag close fontSize for empty [lineBreak] elements
+			// D: Flag close fontSize for empty [lineBreak] elements
 			if ((!textObj.text && opts.fontSize) || textObj.options.fontSize) {
 				reqsClosingFontSize = true
 				opts.fontSize = opts.fontSize || textObj.options.fontSize

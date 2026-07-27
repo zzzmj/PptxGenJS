@@ -1,4 +1,4 @@
-/* PptxGenJS 4.0.1 @ 2026-05-15T07:04:39.785Z */
+/* PptxGenJS 4.0.1 @ 2026-07-27T08:03:05.750Z */
 'use strict';
 
 var JSZip = require('jszip');
@@ -4909,8 +4909,8 @@ function encodeSlideMediaRels(layout) {
     // STEP 2: Lazy-load Node built-ins if needed
     const loadNodeDeps = isNode
         ? () => __awaiter(this, void 0, void 0, function* () {
-            ({ default: fs } = yield import('node:fs'));
-            ({ default: https } = yield import('node:https'));
+            ({ default: fs } = yield import('fs'));
+            ({ default: https } = yield import('https'));
         })
         : () => __awaiter(this, void 0, void 0, function* () { });
     // Immediately start it when we know we’re in Node
@@ -5146,6 +5146,10 @@ function getSizeFromImage (inImgUrl: string): { width: number, height: number } 
 /**
  * PptxGenJS: XML Generation
  */
+// Browser line-height multipliers are based on the font size, while Office's
+// percentage line spacing is based on its roughly 1.2x "single" line box.
+const CSS_NORMAL_LINE_HEIGHT = 1.2;
+const EAST_ASIAN_TEXT_RE = /[\u2E80-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/;
 const ImageSizingXml = {
     cover: function (imgSize, boxDim) {
         const imgRatio = imgSize.h / imgSize.w;
@@ -5927,7 +5931,8 @@ function genXmlParagraphProperties(textObj, isDefault) {
             strXmlLnSpc = `<a:lnSpc><a:spcPts val="${Math.round(textObj.options.lineSpacing * 100)}"/></a:lnSpc>`;
         }
         else if (textObj.options.lineSpacingMultiple) {
-            strXmlLnSpc = `<a:lnSpc><a:spcPct val="${Math.round(textObj.options.lineSpacingMultiple * 100000)}"/></a:lnSpc>`;
+            const officeLineSpacing = textObj.options.lineSpacingMultiple / CSS_NORMAL_LINE_HEIGHT;
+            strXmlLnSpc = `<a:lnSpc><a:spcPct val="${Math.round(officeLineSpacing * 100000)}"/></a:lnSpc>`;
         }
         // OPTION: indent
         if (textObj.options.indentLevel && !isNaN(Number(textObj.options.indentLevel)) && textObj.options.indentLevel > 0) {
@@ -6317,12 +6322,14 @@ function genXmlTextBody(slideObj) {
     });
     // STEP 6: Loop over each line and create paragraph props, text run, etc.
     arrLines.forEach(line => {
-        var _a;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j;
         let reqsClosingFontSize = false;
+        const requiresEastAsianRunBreaks = line.length > 1 && line.some(textObj => EAST_ASIAN_TEXT_RE.test(textObj.text));
         // A: Start paragraph, add paraProps
         strSlideXml += '<a:p>';
-        // NOTE: `rtlMode` is like other opts, its propagated up to each text:options, so just check the 1st one
-        let paragraphPropXml = `<a:pPr ${((_a = line[0].options) === null || _a === void 0 ? void 0 : _a.rtlMode) ? ' rtl="1" ' : ''}`;
+        const paragraphTextObj = Object.assign(Object.assign({}, line[0]), { options: Object.assign(Object.assign({}, line[0].options), { align: (_a = line[0].options.align) !== null && _a !== void 0 ? _a : opts.align, lineSpacing: (_b = line[0].options.lineSpacing) !== null && _b !== void 0 ? _b : opts.lineSpacing, lineSpacingMultiple: (_c = line[0].options.lineSpacingMultiple) !== null && _c !== void 0 ? _c : opts.lineSpacingMultiple, indentLevel: (_d = line[0].options.indentLevel) !== null && _d !== void 0 ? _d : opts.indentLevel, paraSpaceBefore: (_e = line[0].options.paraSpaceBefore) !== null && _e !== void 0 ? _e : opts.paraSpaceBefore, paraSpaceAfter: (_f = line[0].options.paraSpaceAfter) !== null && _f !== void 0 ? _f : opts.paraSpaceAfter, bullet: (_g = line[0].options.bullet) !== null && _g !== void 0 ? _g : opts.bullet, rtlMode: (_h = line[0].options.rtlMode) !== null && _h !== void 0 ? _h : opts.rtlMode, tabStops: (_j = line[0].options.tabStops) !== null && _j !== void 0 ? _j : opts.tabStops }) });
+        const paragraphPropXml = genXmlParagraphProperties(paragraphTextObj, false);
+        strSlideXml += paragraphPropXml.replace('<a:pPr></a:pPr>', ''); // IMPORTANT: Empty "pPr" blocks will generate needs-repair/corrupt msg
         // B: Start paragraph, loop over lines and add text runs
         line.forEach((textObj, idx) => {
             // A: Set line index
@@ -6331,16 +6338,7 @@ function genXmlTextBody(slideObj) {
             if (idx > 0 && textObj.options.softBreakBefore) {
                 strSlideXml += '<a:br/>';
             }
-            // B: Inherit pPr-type options from parent shape's `options`
-            textObj.options.align = textObj.options.align || opts.align;
-            textObj.options.lineSpacing = textObj.options.lineSpacing || opts.lineSpacing;
-            textObj.options.lineSpacingMultiple = textObj.options.lineSpacingMultiple || opts.lineSpacingMultiple;
-            textObj.options.indentLevel = textObj.options.indentLevel || opts.indentLevel;
-            textObj.options.paraSpaceBefore = textObj.options.paraSpaceBefore || opts.paraSpaceBefore;
-            textObj.options.paraSpaceAfter = textObj.options.paraSpaceAfter || opts.paraSpaceAfter;
-            paragraphPropXml = genXmlParagraphProperties(textObj, false);
-            strSlideXml += paragraphPropXml.replace('<a:pPr></a:pPr>', ''); // IMPORTANT: Empty "pPr" blocks will generate needs-repair/corrupt msg
-            // C: Inherit any main options (color, fontSize, etc.)
+            // B: Inherit any main options (color, fontSize, etc.)
             // NOTE: We only pass the text.options to genXmlTextRun (not the Slide.options),
             // so the run building function cant just fallback to Slide.color, therefore, we need to do that here before passing options below.
             // FILTER RULE: Hyperlinks should not inherit `color` from main options (let PPT default to local color, eg: blue on MacOS)
@@ -6350,9 +6348,18 @@ function genXmlTextBody(slideObj) {
                 if (key !== 'bullet' && !textObj.options[key])
                     textObj.options[key] = val;
             });
-            // D: Add formatted textrun
-            strSlideXml += genXmlTextRun(textObj);
-            // E: Flag close fontSize for empty [lineBreak] elements
+            // C: Some non-PowerPoint renderers treat a styled CJK run as an indivisible
+            // word. Character-level runs preserve the same formatting while exposing
+            // the line-break opportunities used by browser layout engines.
+            if (requiresEastAsianRunBreaks && EAST_ASIAN_TEXT_RE.test(textObj.text)) {
+                strSlideXml += Array.from(textObj.text)
+                    .map(text => genXmlTextRun(Object.assign(Object.assign({}, textObj), { text })))
+                    .join('');
+            }
+            else {
+                strSlideXml += genXmlTextRun(textObj);
+            }
+            // D: Flag close fontSize for empty [lineBreak] elements
             if ((!textObj.text && opts.fontSize) || textObj.options.fontSize) {
                 reqsClosingFontSize = true;
                 opts.fontSize = opts.fontSize || textObj.options.fontSize;
@@ -7357,7 +7364,7 @@ class PptxGenJS {
             // STEP 4: Write the file out
             if (isNode) {
                 // Dynamically import to avoid bundling fs in the browser build
-                const { promises: fs } = yield import('node:fs');
+                const { promises: fs } = yield import('fs');
                 const { writeFile } = fs;
                 yield writeFile(fileName, data);
                 return fileName;
