@@ -1,4 +1,4 @@
-/* PptxGenJS 4.0.1 @ 2026-07-27T08:03:05.750Z */
+/* PptxGenJS 4.0.1 @ 2026-07-27T08:26:32.877Z */
 'use strict';
 
 var JSZip = require('jszip');
@@ -5150,6 +5150,28 @@ function getSizeFromImage (inImgUrl: string): { width: number, height: number } 
 // percentage line spacing is based on its roughly 1.2x "single" line box.
 const CSS_NORMAL_LINE_HEIGHT = 1.2;
 const EAST_ASIAN_TEXT_RE = /[\u2E80-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/;
+function splitEastAsianTextRun(text) {
+    const runs = [];
+    let leadingLineBreaks = '';
+    for (const part of text.match(/[^\r\n]+|(?:\r\n|\r|\n)+/g) || []) {
+        if (/^[\r\n]+$/.test(part)) {
+            if (runs.length > 0)
+                runs[runs.length - 1] += part;
+            else
+                leadingLineBreaks += part;
+            continue;
+        }
+        const characters = Array.from(part);
+        if (leadingLineBreaks && characters.length > 0) {
+            characters[0] = leadingLineBreaks + characters[0];
+            leadingLineBreaks = '';
+        }
+        runs.push(...characters);
+    }
+    if (leadingLineBreaks)
+        runs.push(leadingLineBreaks);
+    return runs;
+}
 const ImageSizingXml = {
     cover: function (imgSize, boxDim) {
         const imgRatio = imgSize.h / imgSize.w;
@@ -6352,7 +6374,7 @@ function genXmlTextBody(slideObj) {
             // word. Character-level runs preserve the same formatting while exposing
             // the line-break opportunities used by browser layout engines.
             if (requiresEastAsianRunBreaks && EAST_ASIAN_TEXT_RE.test(textObj.text)) {
-                strSlideXml += Array.from(textObj.text)
+                strSlideXml += splitEastAsianTextRun(textObj.text)
                     .map(text => genXmlTextRun(Object.assign(Object.assign({}, textObj), { text })))
                     .join('');
             }
