@@ -30,12 +30,15 @@
 	"browser": {
 		"express": false,
 		"fs": false,
+		"http": false,
 		"https": false,
 		"image-size": false,
 		"node:fs": false,
+		"node:http": false,
 		"node:https": false,
 		"os": false,
-		"path": false
+		"path": false,
+		"sharp": false
 	},
 	"dependencies": {
 		"@types/node": "^22.8.1",

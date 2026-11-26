@@ -20,8 +20,10 @@ import {
 	PresLayout,
 	PresSlide,
 	ShapeProps,
+	SlideAnimationInfoMap,
 	SlideLayout,
 	SlideNumberProps,
+	SlideTransitionProps,
 	TableProps,
 	TableRow,
 	TextProps,
@@ -46,6 +48,7 @@ export default class Slide {
 	public _slideNumberProps: SlideNumberProps
 	public _slideObjects: ISlideObject[]
 	public _newAutoPagedSlides: PresSlide[]
+	public _animationInfo?: SlideAnimationInfoMap
 
 	constructor(params: {
 		addSlide: (options?: AddSlideProps) => PresSlide
@@ -138,6 +141,29 @@ export default class Slide {
 
 	public get hidden(): boolean {
 		return this._hidden
+	}
+
+	/**
+	 * Slide show transition configuration
+	 * @type {SlideTransitionProps}
+	 */
+	private _transition: SlideTransitionProps
+	public set transition(value: SlideTransitionProps) {
+		this._transition = value
+	}
+
+	public get transition(): SlideTransitionProps {
+		return this._transition
+	}
+
+	/**
+	 * Apply slide-level animation/grouping map (compatible with backend animationInfo[slideIndex])
+	 * @param {SlideAnimationInfoMap} animationInfo - animation and group mapping by shape index
+	 * @return {Slide} this Slide
+	 */
+	applyAnimationInfo(animationInfo: SlideAnimationInfoMap): Slide {
+		this._animationInfo = animationInfo
+		return this
 	}
 
 	/**

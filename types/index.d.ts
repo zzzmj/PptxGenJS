@@ -111,6 +111,11 @@ declare class PptxGenJS {
 	 * @example pptx.addSection({ title:'Charts' });
 	 */
 	addSection(props: PptxGenJS.SectionProps): void
+
+	/**
+	 * Configure presentation-level background music (auto-play, loop, across slides, hidden during show)
+	 */
+	setBackgroundMusic(options: PptxGenJS.BackgroundMusicProps | null): void
 	/**
 	 * Add a new Slide to Presentation
 	 * @param {AddSlideProps} props slide options
@@ -922,7 +927,7 @@ declare namespace PptxGenJS {
 		 */
 		color: Color
 		/**
-		 * Highlight transparency (percent)
+		 * Highlight transparency (percent); out-of-range values are clamped, non-finite values use 0
 		 * - range: 0-100
 		 * @default 0
 		 */
@@ -1291,6 +1296,42 @@ declare namespace PptxGenJS {
 		 */
 		margin?: Margin
 	}
+	export type AnimationTriggerType = 'ON_CLICK' | 'WITH_PREVIOUS' | 'AFTER_PREVIOUS' | 'ON_PAGE_CLICK'
+	export interface SlideAnimationProps {
+		type?: string
+		durationTime?: number
+		delayTime?: number
+		delay?: number
+		sort?: number
+		triggerType?: AnimationTriggerType | string
+		groupId?: string | null
+	}
+	export interface SlideTransitionObject {
+		enter?: string
+		leave?: string
+		mode?: string
+	}
+	export type SlideTransitionProps =
+		| string
+		| {
+			type?: string | SlideTransitionObject
+			enter?: string
+			leave?: string
+			mode?: string
+			speed?: 'slow' | 'med' | 'fast'
+		}
+	export interface SlideAnimationInfoMap {
+		page?: SlideTransitionProps
+		[shapeIndex: string]: SlideAnimationProps | SlideTransitionProps | undefined
+	}
+	export interface BackgroundMusicProps extends DataOrPathProps {
+		source?: string
+		volume?: number
+		loop?: boolean
+		playAcrossSlides?: boolean
+		hideAtShowing?: boolean
+		extn?: string
+	}
 	export interface ObjectNameProps {
 		/**
 		 * Object name
@@ -1301,6 +1342,8 @@ declare namespace PptxGenJS {
 		 * @example 'Antenna Design 9'
 		 */
 		objectName?: string
+		groupId?: string
+		animation?: SlideAnimationProps
 	}
 	export interface ThemeProps {
 		/**
@@ -2549,6 +2592,12 @@ declare namespace PptxGenJS {
 		addShape: Function
 		addTable: Function
 		addText: Function
+		applyAnimationInfo?: (animationInfo: SlideAnimationInfoMap) => PresSlide
+
+		/**
+		 * Slide show transition configuration
+		 */
+		transition?: SlideTransitionProps
 
 		/**
 		 * Background color or image (`color` | `path` | `data`)
@@ -2631,6 +2680,14 @@ declare namespace PptxGenJS {
 		 * Slide number options
 		 */
 		slideNumber: SlideNumberProps
+		/**
+		 * Slide show transition configuration
+		 */
+		transition?: SlideTransitionProps
+		/**
+		 * Apply slide-level animation/grouping map
+		 */
+		applyAnimationInfo(animationInfo: SlideAnimationInfoMap): Slide
 		/**
 		 * New slides added by an auto paged table
 		 */

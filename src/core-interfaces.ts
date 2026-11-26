@@ -94,7 +94,7 @@ export interface TextHighlightProps {
 	 */
 	color: Color
 	/**
-	 * Highlight transparency (percent)
+	 * Highlight transparency (percent); out-of-range values are clamped, non-finite values use 0
 	 * - range: 0-100
 	 * @default 0
 	 */
@@ -480,6 +480,89 @@ export interface ObjectNameProps {
 	 * @example 'Antenna Design 9'
 	 */
 	objectName?: string
+	/**
+	 * Optional logical group ID for grouping contiguous z-order shapes into a native <p:grpSp>
+	 */
+	groupId?: string
+	/**
+	 * Optional entrance animation configuration applied to this object (or its group)
+	 */
+	animation?: SlideAnimationProps
+}
+export type AnimationTriggerType = 'ON_CLICK' | 'WITH_PREVIOUS' | 'AFTER_PREVIOUS' | 'ON_PAGE_CLICK'
+export interface SlideAnimationProps {
+	/**
+	 * Entrance animation name (e.g. 'fade-in', 'left-in', 'animate__zoomIn', 'animate__rotateZoomIn', ...)
+	 */
+	type?: string
+	/**
+	 * Duration in milliseconds
+	 * @default 500
+	 */
+	durationTime?: number
+	/**
+	 * Delay before animation starts in milliseconds
+	 * @default 0
+	 */
+	delayTime?: number
+	/**
+	 * Alias of delayTime in milliseconds (takes precedence when > 0)
+	 */
+	delay?: number
+	/**
+	 * Sequence sort index (ascending)
+	 * @default 0
+	 */
+	sort?: number
+	/**
+	 * Trigger mode: ON_CLICK | WITH_PREVIOUS | AFTER_PREVIOUS
+	 */
+	triggerType?: AnimationTriggerType | string
+	/**
+	 * Optional group ID shared across shapes that should be grouped and animated together
+	 */
+	groupId?: string | null
+}
+export interface SlideTransitionObject {
+	enter?: string
+	leave?: string
+	mode?: string
+}
+export type SlideTransitionProps =
+	| string
+	| {
+		type?: string | SlideTransitionObject
+		enter?: string
+		leave?: string
+		mode?: string
+		speed?: 'slow' | 'med' | 'fast'
+	}
+export interface SlideAnimationInfoMap {
+	page?: SlideTransitionProps
+	[shapeIndex: string]: SlideAnimationProps | SlideTransitionProps | undefined
+}
+export interface BackgroundMusicProps extends DataOrPathProps {
+	/** 兼容业务字段 backgroundMusicInfo.source */
+	source?: string
+	/** 音量归一化值 0-1，默认 0.8 */
+	volume?: number
+	/** 是否循环播放，默认 true */
+	loop?: boolean
+	/** 是否跨页播放，默认 true */
+	playAcrossSlides?: boolean
+	/** 放映时是否隐藏图标，默认 true */
+	hideAtShowing?: boolean
+	/** 音频扩展名（如 mp3 / m4a / wav） */
+	extn?: string
+}
+export interface InternalSlideBackgroundMusic {
+	audioRelId: number
+	mediaRelId: number
+	coverRelId: number
+	volume: number
+	loop: boolean
+	playAcrossSlides: boolean
+	hideAtShowing: boolean
 }
 export interface ThemeProps {
 	/**
@@ -1726,6 +1809,8 @@ export interface ISlideRelMedia {
 	svgSize?: { w: number, h: number }
 	rId: number
 	Target: string
+	/** 标记非图片媒体（如背景音乐）下载失败，序列化时安全跳过 */
+	_loadFailed?: boolean
 }
 export interface ISlideObject {
 	_type: SLIDE_OBJECT_TYPES
@@ -1872,6 +1957,8 @@ export interface PresSlide extends SlideBaseProps {
 	_rId: number
 	_slideLayout: SlideLayout
 	_slideId: number
+	_animationInfo?: SlideAnimationInfoMap
+	_backgroundMusic?: InternalSlideBackgroundMusic
 
 	addChart: (type: CHART_NAME | IChartMulti[], data: IOptsChartData[], options?: IChartOpts) => PresSlide
 	addImage: (options: ImageProps) => PresSlide
@@ -1880,6 +1967,12 @@ export interface PresSlide extends SlideBaseProps {
 	addShape: (shapeName: SHAPE_NAME, options?: ShapeProps) => PresSlide
 	addTable: (tableRows: TableRow[], options?: TableProps) => PresSlide
 	addText: (text: string | TextProps[], options?: TextPropsOptions) => PresSlide
+	applyAnimationInfo?: (animationInfo: SlideAnimationInfoMap) => PresSlide
+
+	/**
+	 * Slide show transition configuration
+	 */
+	transition?: SlideTransitionProps
 
 	/**
 	 * Background color or image (`color` | `path` | `data`)

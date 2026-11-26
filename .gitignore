@@ -7,8 +7,17 @@
 bower_components/
 node_modules/
 npm-debug.log
-src/bld
+### Build outputs
+dist/
+src/bld/
 demo
+demos/browser/js/pptxgen.bundle.js
+demos/browser/js/pptxgen.bundle.js.map
+
+### Generated PPTX & Office lock files
+outputs/
+*.pptx
+~$*
 
 ### docusaurus
 .docusaurus
