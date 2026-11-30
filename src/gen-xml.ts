@@ -1211,8 +1211,8 @@ function genXmlTextRunProperties (opts: ObjectOptions | TextPropsOptions, isDefa
 		if (typeof opts.underline === 'object' && opts.underline.color) runProps += `<a:uFill>${genXmlColorSelection(opts.underline.color)}</a:uFill>`
 		if (opts.glow) runProps += `<a:effectLst>${createGlowElement(opts.glow, DEF_TEXT_GLOW)}</a:effectLst>`
 		if (opts.fontFace) {
-			// NOTE: 'cs' = Complex Script, 'ea' = East Asian (use "-120" instead of "0" - per Issue #174); ea must come first (Issue #174)
-			runProps += `<a:latin typeface="${opts.fontFace}" pitchFamily="34" charset="0"/><a:ea typeface="${opts.fontFace}" pitchFamily="34" charset="-122"/><a:cs typeface="${opts.fontFace}" pitchFamily="34" charset="-120"/>`
+			// NOTE: 不写入旧版 Windows GDI 的 pitchFamily/charset（例如 charset="-122"），避免 macOS PowerPoint 在缺失自定义字体时回退失败显示 [?] 乱码
+			runProps += `<a:latin typeface="${opts.fontFace}"/><a:ea typeface="${opts.fontFace}"/><a:cs typeface="${opts.fontFace}"/>`
 		}
 	}
 
@@ -1268,9 +1268,9 @@ function genXmlTextRun (textObj: TextProps): string {
 					<a:solidFill>
 						<a:schemeClr val="accent5"/>
 					</a:solidFill>
-					<a:latin typeface="Times" pitchFamily="34" charset="0"/>
-					<a:ea typeface="Times" pitchFamily="34" charset="-122"/>
-					<a:cs typeface="Times" pitchFamily="34" charset="-120"/>
+					<a:latin typeface="Times"/>
+					<a:ea typeface="Times"/>
+					<a:cs typeface="Times"/>
 				</a:rPr>
 				<a:t></a:t>
 			</a:r>
@@ -1542,9 +1542,9 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 		if (slideObj._type === SLIDE_OBJECT_TYPES.tablecell && (opts.fontSize || opts.fontFace)) {
 			if (opts.fontFace) {
 				strSlideXml += `<a:endParaRPr lang="${opts.lang || 'en-US'}"` + (opts.fontSize ? ` sz="${Math.round(opts.fontSize * 100)}"` : '') + ' dirty="0">'
-				strSlideXml += `<a:latin typeface="${opts.fontFace}" charset="0"/>`
-				strSlideXml += `<a:ea typeface="${opts.fontFace}" charset="0"/>`
-				strSlideXml += `<a:cs typeface="${opts.fontFace}" charset="0"/>`
+				strSlideXml += `<a:latin typeface="${opts.fontFace}"/>`
+				strSlideXml += `<a:ea typeface="${opts.fontFace}"/>`
+				strSlideXml += `<a:cs typeface="${opts.fontFace}"/>`
 				strSlideXml += '</a:endParaRPr>'
 			} else {
 				strSlideXml += `<a:endParaRPr lang="${opts.lang || 'en-US'}"` + (opts.fontSize ? ` sz="${Math.round(opts.fontSize * 100)}"` : '') + ' dirty="0"/>'
