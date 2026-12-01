@@ -60,29 +60,6 @@ const DRAWINGML_ALPHA_PER_PERCENT = 1000
 const CSS_NORMAL_LINE_HEIGHT = 1.2
 const EAST_ASIAN_TEXT_RE = /[\u2E80-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/
 
-function splitEastAsianTextRun (text: string): string[] {
-	const runs: string[] = []
-	let leadingLineBreaks = ''
-
-	for (const part of text.match(/[^\r\n]+|(?:\r\n|\r|\n)+/g) || []) {
-		if (/^[\r\n]+$/.test(part)) {
-			if (runs.length > 0) runs[runs.length - 1] += part
-			else leadingLineBreaks += part
-			continue
-		}
-
-		const characters = Array.from(part)
-		if (leadingLineBreaks && characters.length > 0) {
-			characters[0] = leadingLineBreaks + characters[0]
-			leadingLineBreaks = ''
-		}
-		runs.push(...characters)
-	}
-
-	if (leadingLineBreaks) runs.push(leadingLineBreaks)
-	return runs
-}
-
 const ImageSizingXml = {
 	cover: function (imgSize: { w: number, h: number }, boxDim: { w: number, h: number, x: number, y: number }) {
 		const imgRatio = imgSize.h / imgSize.w
@@ -1032,7 +1009,11 @@ function slideObjectRelationsToXml (slide: PresSlide | SlideLayout, defaultRels:
  * @param {boolean} isDefault - array of default relations
  * @return {string} XML
  */
-function genXmlParagraphProperties (textObj: ISlideObject | TextProps, isDefault: boolean): string {
+function genXmlParagraphProperties (
+	textObj: ISlideObject | TextProps,
+	isDefault: boolean,
+	enableEastAsianLineBreak = false
+): string {
 	let strXmlBullet = ''
 	let strXmlLnSpc = ''
 	let strXmlParaSpc = ''
@@ -1136,6 +1117,11 @@ function genXmlParagraphProperties (textObj: ISlideObject | TextProps, isDefault
 			// We only add this when the user explicitely asks for no bullet, otherwise, it can override the master defaults!
 			paragraphPropXml += ' indent="0" marL="0"' // FIX: ISSUE#589 - specify zero indent and marL or default will be hanging paragraph
 			strXmlBullet = '<a:buNone/>'
+		}
+
+		// OPTION: 东亚语言标准断行与标点避头尾属性（替代拆单字 hack，保持完整 run 排版与字距）
+		if (enableEastAsianLineBreak) {
+			paragraphPropXml += ' eaLnBrk="1" latinLnBrk="0" hangingPunct="1"'
 		}
 
 		// OPTION: tabStops
@@ -1476,7 +1462,7 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 	// STEP 6: Loop over each line and create paragraph props, text run, etc.
 	arrLines.forEach(line => {
 		let reqsClosingFontSize = false
-		const requiresEastAsianRunBreaks = line.length > 1 && line.some(textObj => EAST_ASIAN_TEXT_RE.test(textObj.text))
+		const hasEastAsianText = line.some(textObj => EAST_ASIAN_TEXT_RE.test(textObj.text))
 
 		// A: Start paragraph, add paraProps
 		strSlideXml += '<a:p>'
@@ -1495,7 +1481,7 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 				tabStops: line[0].options.tabStops ?? opts.tabStops,
 			},
 		}
-		const paragraphPropXml = genXmlParagraphProperties(paragraphTextObj, false)
+		const paragraphPropXml = genXmlParagraphProperties(paragraphTextObj, false, hasEastAsianText)
 		strSlideXml += paragraphPropXml.replace('<a:pPr></a:pPr>', '') // IMPORTANT: Empty "pPr" blocks will generate needs-repair/corrupt msg
 
 		// B: Start paragraph, loop over lines and add text runs
@@ -1518,16 +1504,8 @@ export function genXmlTextBody (slideObj: ISlideObject | TableCell): string {
 				if (key !== 'bullet' && !textObj.options[key]) textObj.options[key] = val
 			})
 
-			// C: Some non-PowerPoint renderers treat a styled CJK run as an indivisible
-			// word. Character-level runs preserve the same formatting while exposing
-			// the line-break opportunities used by browser layout engines.
-			if (requiresEastAsianRunBreaks && EAST_ASIAN_TEXT_RE.test(textObj.text)) {
-				strSlideXml += splitEastAsianTextRun(textObj.text)
-					.map(text => genXmlTextRun({ ...textObj, text }))
-					.join('')
-			} else {
-				strSlideXml += genXmlTextRun(textObj)
-			}
+			// C: 按样式保持完整文本 run 输出，依赖段落级 eaLnBrk="1" 做东亚语言换行，避免单字拆分破坏字距和标点避头尾
+			strSlideXml += genXmlTextRun(textObj)
 
 			// D: Flag close fontSize for empty [lineBreak] elements
 			if ((!textObj.text && opts.fontSize) || textObj.options.fontSize) {
