@@ -1,224 +1,57 @@
-# PptxGenJS
+# PptxGenJS（简则 / 秒出 PPT 定制增强版）
 
-![PptxGenJS Sample Slides](https://raw.githubusercontent.com/gitbrent/PptxGenJS/gh-pages/img/readme_banner.png)
+本仓库基于开源 [gitbrent/PptxGenJS](https://github.com/gitbrent/PptxGenJS) 定制维护，负责同时为 **PC 前端浏览器直出** 和 **阿里云 FC 3.0 服务端导出** 提供同源的 `.pptx` 生成引擎。
 
-![jsdelivr downloads](https://data.jsdelivr.com/v1/package/gh/gitbrent/pptxgenjs/badge)
-![NPM Downloads](https://img.shields.io/npm/dm/pptxgenjs?style=flat-square)
-![GitHub Repo stars](https://img.shields.io/github/stars/gitbrent/pptxgenjs?style=flat-square)
-![GitHub License](https://img.shields.io/github/license/gitbrent/pptxgenjs?style=flat-square)
-![TypeScript defs](https://img.shields.io/npm/types/pptxgenjs?style=flat-square)
+---
 
-## 🚀 Features
+## 一、交接必读（分支状态与下游同步链路）
 
-**PptxGenJS lets you generate professional PowerPoint presentations in JavaScript - directly from Node, React, Vite, Electron, or even the browser.**
-The library outputs standards-compliant Open Office XML (OOXML) files compatible with:
+1. **⚠️ 重要分支提醒（接手先看！）**：
+   - `master` 分支包含文本渐变、文字高亮渐变、媒体资源容错与去重压缩、CRLF 断行修复等基础定制。
+   - **`codex/highlight-transparency` 分支目前领先 `master` 3 个重要提交（尚未合入 `master`）**，包含最新 4.0.1 增强能力：
+     - 统一单页 `spId` 分配与智能裂变编组（`<p:grpSp>`）
+     - 12 类元素进入动画（`<p:timing>`）与切页转场（`<p:transition>`）
+     - 全局背景音乐跨页循环自动播放（`setBackgroundMusic`）
+     - Node 侧基于 `sharp` 的 SVG→PNG 预览图生成、跨页媒体下载与光栅化缓存
+     - 移除中文单字拆分 hack，改用标准段落级 `eaLnBrk` 东亚断行属性，并移除旧版 `pitchFamily/charset` 修复 macOS PowerPoint 乱码
+   - 下游 `jzpptx` 和 `pptx-export-fc` 线上实际使用的 4.0.1 产物即构建自 `codex/highlight-transparency` 分支，后续迭代前请先评估并将其合入 `master`。
 
-- ✅ Microsoft PowerPoint
-- ✅ Apple Keynote
-- ✅ LibreOffice Impress
-- ✅ Google Slides (via import)
+2. **不再走阿里云私有 npm**：
+   - 早期曾发包到阿里云私有 npm，现已废弃。下游改为**直接消费本仓库编译产物并纳入版本控制**，确保双端完全一致：
+     - **浏览器端（`../jzpptx`）**：将 `dist/pptxgen.es.js`（及 `types/index.d.ts`）复制到 `jzpptx/src/vendor/pptxgenjs/`，由 `jzpptx/rsbuild.config.mjs` 的 `pptxgenjs$` alias 映射。
+     - **FC 服务端（`../pptx-export-fc`）**：将 `dist/pptxgen.cjs.js` 同步为 `pptx-export-fc/zpptxgenjs.js`（可在 `pptx-export-fc` 中执行 `npm run sync:pptxgen` 自动同步）。
 
-Design custom slides, charts, images, tables, and templates programmatically - no PowerPoint install or license required.
+3. **远端仓库说明**：
+   - `origin`：`https://gitee.com/jianzeppt_front/PptxGenJS.git`（组织主仓库）
+   - `origin-legacy`：历史个人 GitHub 仓库备份
 
-### Works Everywhere
+---
 
-- Supports every major modern browser - desktop and mobile
-- Seamlessly integrates with **Node.js**, **React**, **Angular**, **Vite**, and **Electron**
-- Compatible with **PowerPoint**, **Keynote**, **LibreOffice**, and other OOXML apps
-
-### Full-Featured
-
-- Create all major slide objects: **text, tables, shapes, images, charts**, and more
-- Define custom **Slide Masters** for consistent academic or corporate branding
-- Supports **SVGs**, **animated GIFs**, **YouTube embeds**, **RTL text**, and **Asian fonts**
-
-### Simple & Powerful
-
-- Ridiculously easy to use - create a presentation in 4 lines of code
-- Full **TypeScript definitions** for autocomplete and inline documentation
-- Includes **75+ demo slides** covering every feature and usage pattern
-
-### Export Your Way
-
-- Instantly download `.pptx` files from the browser with proper MIME handling
-- Export as **base64**, **Blob**, **Buffer**, or **Node stream**
-- Supports compression and advanced output options for production use
-
-### HTML to PowerPoint Magic
-
-- Convert any HTML `<table>` to one or more slides with a single line of code → [Explore the HTML-to-PPTX feature](#html-to-powerpoint-magic)
-
-## 🌐 Live Demos
-
-Try PptxGenJS right in your browser - no setup required.
-
-- [Basic Slide Demo](https://gitbrent.github.io/PptxGenJS/demos/) - Build a basic presentation in seconds
-- [Full Feature Showcase](https://gitbrent.github.io/PptxGenJS/demo/browser/index.html) - Explore every available feature
-
-> Perfect for testing compatibility or learning by example - all demos run 100% in the browser.
-
-## 📦 Installation
-
-Choose your preferred method to install **PptxGenJS**:
-
-### Quick Install (Node-based)
+## 二、构建与本地验证
 
 ```bash
-npm install pptxgenjs
+# 安装依赖
+npm install
+
+# 编译构建产物（输出 dist/pptxgen.es.js、dist/pptxgen.cjs.js、dist/pptxgen.bundle.js 等）
+npm run build
+
+# 生成类型定义
+npm run defs
+
+# 运行内置专项回归脚本（见 tools/ 目录）
+node tools/test-invalid-image-url.cjs
+node tools/test-media-dedupe.cjs
+node tools/test-write-compression.cjs
+node tools/test-highlight-transparency.cjs
+# 注：test-group-animation.cjs 位于 codex/highlight-transparency 分支
 ```
 
-```bash
-yarn add pptxgenjs
-```
+---
 
-### CDN (Browser Usage)
+## 三、核心目录
 
-Use the bundled or minified version via [jsDelivr](https://www.jsdelivr.com/package/gh/gitbrent/pptxgenjs):
-
-```html
-<script src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs/dist/pptxgen.bundle.js"></script>
-```
-
-> Includes the sole dependency (JSZip) in one file.
-
-📁 Advanced: Separate Files, Direct Download
-
-Download from GitHub: [Latest Release](https://github.com/gitbrent/PptxGenJS/releases/latest)
-
-```html
-<script src="PptxGenJS/libs/jszip.min.js"></script>
-<script src="PptxGenJS/dist/pptxgen.min.js"></script>
-```
-
-## 🚀 Universal Compatibility
-
-PptxGenJS works seamlessly in **modern web and Node environments**, thanks to dual ESM and CJS builds and zero runtime dependencies. Whether you're building a CLI tool, an Electron app, or a web-based presentation builder, the library adapts automatically to your stack.
-
-### Supported Platforms
-
-- **Node.js** – generate presentations in backend scripts, APIs, or CLI tools
-- **React / Angular / Vite / Webpack** – just import and go, no config required
-- **Electron** – build native apps with full filesystem access and PowerPoint output
-- **Browser (Vanilla JS)** – embed in web apps with direct download support
-- **Serverless / Edge Functions** – use in AWS Lambda, Vercel, Cloudflare Workers, etc.
-
-> _Vite, Webpack, and modern bundlers automatically select the right build via the `exports` field in `package.json`._
-
-### Builds Provided
-
-- **CommonJS**: [`dist/pptxgen.cjs.js`](./dist/pptxgen.cjs.js)
-- **ES Module**: [`dist/pptxgen.es.js`](./dist/pptxgen.es.js)
-
-## 📖 Documentation
-
-### Quick Start Guide
-
-PptxGenJS PowerPoint presentations are created via JavaScript by following 4 basic steps:
-
-#### Angular/React, ES6, TypeScript
-
-```typescript
-import pptxgen from "pptxgenjs";
-
-// 1. Create a new Presentation
-let pres = new pptxgen();
-
-// 2. Add a Slide
-let slide = pres.addSlide();
-
-// 3. Add one or more objects (Tables, Shapes, Images, Text and Media) to the Slide
-let textboxText = "Hello World from PptxGenJS!";
-let textboxOpts = { x: 1, y: 1, color: "363636" };
-slide.addText(textboxText, textboxOpts);
-
-// 4. Save the Presentation
-pres.writeFile();
-```
-
-#### Script/Web Browser
-
-```javascript
-// 1. Create a new Presentation
-let pres = new PptxGenJS();
-
-// 2. Add a Slide
-let slide = pres.addSlide();
-
-// 3. Add one or more objects (Tables, Shapes, Images, Text and Media) to the Slide
-let textboxText = "Hello World from PptxGenJS!";
-let textboxOpts = { x: 1, y: 1, color: "363636" };
-slide.addText(textboxText, textboxOpts);
-
-// 4. Save the Presentation
-pres.writeFile();
-```
-
-That's really all there is to it!
-
-## 💥 HTML-to-PowerPoint Magic
-
-Convert any HTML `<table>` into fully formatted PowerPoint slides - automatically and effortlessly.
-
-```javascript
-let pptx = new pptxgen();
-pptx.tableToSlides("tableElementId");
-pptx.writeFile({ fileName: "html2pptx-demo.pptx" });
-```
-
-Perfect for transforming:
-
-- Dynamic dashboards and data reports
-- Exportable grids in web apps
-- Tabular content from CMS or BI tools
-
-[View Full Docs & Live Demo](https://gitbrent.github.io/PptxGenJS/html2pptx/)
-
-## 📚 Full Documentation
-
-Complete API reference, tutorials, and integration guides are available on the official docs site: [https://gitbrent.github.io/PptxGenJS](https://gitbrent.github.io/PptxGenJS)
-
-## 🛠️ Issues / Suggestions
-
-Please file issues or suggestions on the [issues page on github](https://github.com/gitbrent/PptxGenJS/issues/new), or even better, [submit a pull request](https://github.com/gitbrent/PptxGenJS/pulls). Feedback is always welcome!
-
-When reporting issues, please include a code snippet or a link demonstrating the problem.
-Here is a small [jsFiddle](https://jsfiddle.net/gitbrent/L1uctxm0/) that is already configured and uses the latest PptxGenJS code.
-
-## 🆘 Need Help?
-
-Sometimes implementing a new library can be a difficult task and the slightest mistake will keep something from working. We've all been there!
-
-If you are having issues getting a presentation to generate, check out the code in the `demos` directory. There
-are demos for browser, node and, react that contain working examples of every available library feature.
-
-- Use a pre-configured jsFiddle to test with: [PptxGenJS Fiddle](https://jsfiddle.net/gitbrent/L1uctxm0/)
-- [View questions tagged `PptxGenJS` on StackOverflow](https://stackoverflow.com/questions/tagged/pptxgenjs?sort=votes&pageSize=50). If you can't find your question, [ask it yourself](https://stackoverflow.com/questions/ask?tags=PptxGenJS) - be sure to tag it `pptxgenjs`.
-- Ask your AI pair programmer! All major LLMs have ingested the pptxgenjs library and have the ability to answer functionality questions and provide code.
-
-## 🙏 Contributors
-
-Thank you to everyone for the contributions and suggestions! ❤️
-
-Special Thanks:
-
-- [Dzmitry Dulko](https://github.com/DzmitryDulko) - Getting the project published on NPM
-- [Michal Kacerovský](https://github.com/kajda90) - New Master Slide Layouts and Chart expertise
-- [Connor Bowman](https://github.com/conbow) - Adding Placeholders
-- [Reima Frgos](https://github.com/ReimaFrgos) - Multiple chart and general functionality patches
-- [Matt King](https://github.com/kyrrigle) - Chart expertise
-- [Mike Wilcox](https://github.com/clubajax) - Chart expertise
-- [Joonas](https://github.com/wyozi) - [react-pptx](https://github.com/wyozi/react-pptx)
-
-PowerPoint shape definitions and some XML code via [Officegen Project](https://github.com/Ziv-Barber/officegen)
-
-## 🌟 Support the Open Source Community
-
-If you find this library useful, consider contributing to open-source projects, or sharing your knowledge on the open social web. Together, we can build free tools and resources that empower everyone.
-
-[@gitbrent@fosstodon.org](https://fosstodon.org/@gitbrent)
-
-## 📜 License
-
-Copyright &copy; 2015-present [Brent Ely](https://github.com/gitbrent/)
-
-[MIT](https://github.com/gitbrent/PptxGenJS/blob/master/LICENSE)
+- `src/`：TypeScript 源码（`gen-xml.ts`、`gen-objects.ts`、`gen-media.ts`、`pptxgen.ts` 等）
+- `rollup.config.mjs` / `gulpfile.js`：ESM / CJS / Bundle 多产物构建配置
+- `tools/`：针对导出缺陷（无效图片容错、媒体去重、压缩、高亮透明度、编组动画等）的独立回归验证脚本
+- `dist/`：构建输出目录（已被 `.gitignore` 忽略，发布给下游时手动同步或通过下游同步脚本拉取）
