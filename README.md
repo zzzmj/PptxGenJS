@@ -6,15 +6,16 @@
 
 ## 一、交接必读（分支状态与下游同步链路）
 
-1. **⚠️ 重要分支提醒（接手先看！）**：
-   - `master` 分支包含文本渐变、文字高亮渐变、媒体资源容错与去重压缩、CRLF 断行修复等基础定制。
-   - **`codex/highlight-transparency` 分支目前领先 `master` 3 个重要提交（尚未合入 `master`）**，包含最新 4.0.1 增强能力：
-     - 统一单页 `spId` 分配与智能裂变编组（`<p:grpSp>`）
-     - 12 类元素进入动画（`<p:timing>`）与切页转场（`<p:transition>`）
-     - 全局背景音乐跨页循环自动播放（`setBackgroundMusic`）
-     - Node 侧基于 `sharp` 的 SVG→PNG 预览图生成、跨页媒体下载与光栅化缓存
-     - 移除中文单字拆分 hack，改用标准段落级 `eaLnBrk` 东亚断行属性，并移除旧版 `pitchFamily/charset` 修复 macOS PowerPoint 乱码
-   - 下游 `jzpptx` 和 `pptx-export-fc` 线上实际使用的 4.0.1 产物即构建自 `codex/highlight-transparency` 分支，后续迭代前请先评估并将其合入 `master`。
+1. **分支状态说明**：
+   - **`master` 分支为当前最新主分支**（版本 `4.0.1`，原 `codex/highlight-transparency` 特性分支已合入 `master`），包含全部定制增强能力：
+     - **基础定制**：文本渐变、文字高亮渐变与透明度、无效图片容错、媒体资源去重与压缩、CRLF 断行修复等
+     - **4.0.1 增强能力**：
+       - 统一单页 `spId` 分配与智能裂变编组（`<p:grpSp>`）
+       - 12 类元素进入动画（`<p:timing>`）与切页转场（`<p:transition>`）
+       - 全局背景音乐跨页循环自动播放（`setBackgroundMusic`）
+       - Node 侧基于 `sharp` 的 SVG→PNG 预览图生成、跨页媒体下载与光栅化缓存
+       - 移除中文单字拆分 hack，改用标准段落级 `eaLnBrk` 东亚断行属性，并移除旧版 `pitchFamily/charset` 修复 macOS PowerPoint 乱码
+   - 下游 `jzpptx` 和 `pptx-export-fc` 线上实际使用的 4.0.1 产物即对应当前 `master` 分支；后续迭代直接基于 `master` 进行即可，`codex/highlight-transparency` 仅作为历史分支，无需再基于该分支开发。
 
 2. **不再走阿里云私有 npm**：
    - 早期曾发包到阿里云私有 npm，现已废弃。下游改为**直接消费本仓库编译产物并纳入版本控制**，确保双端完全一致：
@@ -44,7 +45,7 @@ node tools/test-invalid-image-url.cjs
 node tools/test-media-dedupe.cjs
 node tools/test-write-compression.cjs
 node tools/test-highlight-transparency.cjs
-# 注：test-group-animation.cjs 位于 codex/highlight-transparency 分支
+node tools/test-group-animation.cjs
 ```
 
 ---
