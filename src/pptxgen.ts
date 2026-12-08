@@ -79,6 +79,7 @@ import {
 } from './core-enums'
 import {
 	AddSlideProps,
+	BackgroundMusicProps,
 	IPresentationProps,
 	ISlideRelMedia,
 	PresLayout,
@@ -248,6 +249,12 @@ export default class PptxGenJS implements IPresentationProps {
 	private readonly _slideLayouts: SlideLayout[]
 	public get slideLayouts(): SlideLayout[] {
 		return this._slideLayouts
+	}
+
+	/** presentation-level background music configuration (attached to slide 1 on export) */
+	private _backgroundMusic: BackgroundMusicProps | null = null
+	public setBackgroundMusic(options: BackgroundMusicProps | null): void {
+		this._backgroundMusic = options || null
 	}
 
 	private LAYOUTS: { [key: string]: PresLayout }
@@ -477,14 +484,14 @@ export default class PptxGenJS implements IPresentationProps {
 	private readonly createChartMediaRels = (slide: PresSlide | SlideLayout, zip: JSZip, chartPromises: Promise<string>[], mediaPaths: Set<string>): void => {
 		slide._relsChart.forEach(rel => chartPromises.push(genCharts.createExcelWorksheet(rel, zip)))
 		slide._relsMedia.forEach(rel => {
-			if (rel.type !== 'online' && rel.type !== 'hyperlink') {
+			if (rel.type !== 'online' && rel.type !== 'hyperlink' && !rel._loadFailed && rel.data) {
 				// A: Loop vars
 				let data: string = rel.data && typeof rel.data === 'string' ? rel.data : ''
 
 				// B: Users will undoubtedly pass various string formats, so correct prefixes as needed
-				if (!data.includes(',') && !data.includes(';')) data = 'image/png;base64,' + data
-				else if (!data.includes(',')) data = 'image/png;base64,' + data
-				else if (!data.includes(';')) data = 'image/png;' + data
+				if (!data.includes(',') && !data.includes(';')) data = `${rel.type || 'image/png'};base64,` + data
+				else if (!data.includes(',')) data = `${rel.type || 'image/png'};base64,` + data
+				else if (!data.includes(';')) data = `${rel.type || 'image/png'};` + data
 
 				// C: Add media
 				const mediaPath = rel.Target.replace('..', 'ppt')
@@ -538,14 +545,20 @@ export default class PptxGenJS implements IPresentationProps {
 		let arrMediaPromises: Promise<string>[] = []
 		const zip = new JSZip()
 
+		// STEP 0: 若配置了全局背景音乐，在编码前挂载到第一页（避免重复挂载）
+		if (this._backgroundMusic && this.slides.length > 0 && !this.slides[0]._backgroundMusic) {
+			genObj.addBackgroundMusicDefinition(this.slides[0], this._backgroundMusic)
+		}
+
 		// STEP 1: Read/Encode all Media before zip as base64 content, etc. is required
+		const mediaEncodeCtx = genMedia.createMediaEncodeContext()
 		this.slides.forEach(slide => {
-			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(slide))
+			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(slide, mediaEncodeCtx))
 		})
 		this.slideLayouts.forEach(layout => {
-			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(layout))
+			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(layout, mediaEncodeCtx))
 		})
-		arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(this.masterSlide))
+		arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(this.masterSlide, mediaEncodeCtx))
 
 		// STEP 2: Wait for Promises (if any) then generate the PPTX file
 		return await Promise.all(arrMediaPromises).then(async () => {

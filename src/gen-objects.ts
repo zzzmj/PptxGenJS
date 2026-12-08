@@ -26,6 +26,7 @@ import {
 } from './core-enums'
 import {
 	AddSlideProps,
+	BackgroundMusicProps,
 	BackgroundProps,
 	IChartMulti,
 	IChartOptsLib,
@@ -447,6 +448,8 @@ export function addImageDefinition(target: PresSlide, opt: ImageProps): void {
 		flipH: opt.flipH || false,
 		transparency: opt.transparency || 0,
 		objectName,
+		groupId: opt.groupId,
+		animation: opt.animation,
 		shadow: correctShadowOptions(opt.shadow),
 	}
 
@@ -1167,6 +1170,93 @@ function getFileExtension(path: string, data?: string | null): string {
 
 	return ''
 }
+/** 透明 1x1 PNG，作为背景音乐音频帧的隐形封面图 */
+const TRANSPARENT_COVER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='
+/** 背景音乐默认音量（0-1） */
+const DEFAULT_BGM_VOLUME = 0.8
+/** 音频扩展名到标准 OOXML Content-Type 映射 */
+const AUDIO_MIME_MAP: Record<string, string> = {
+	mp3: 'audio/mpeg',
+	m4a: 'audio/mp4',
+	wav: 'audio/wav',
+	ogg: 'audio/ogg',
+	aac: 'audio/aac',
+	flac: 'audio/flac',
+}
+
+/**
+ * 为幻灯片挂载背景音乐资源与播放元数据（不改变 _slideObjects 下标，不影响动画索引）
+ */
+export function addBackgroundMusicDefinition (target: PresSlide, opt: BackgroundMusicProps): void {
+	if (!target || !opt) return
+	const strPath = (opt.path || opt.source || '').trim()
+	const strData = (opt.data || '').trim()
+	if (!strPath && !strData) return
+
+	let strExtn = (opt.extn || '').trim().toLowerCase()
+	if (!strExtn && strData.startsWith('data:')) {
+		const dataMatch = strData.match(/^data:audio\/([a-zA-Z0-9.+-]+);/i)
+		if (dataMatch && dataMatch[1]) {
+			const subtype = dataMatch[1].toLowerCase()
+			strExtn = subtype === 'mpeg' ? 'mp3' : subtype === 'x-m4a' || subtype === 'mp4' ? 'm4a' : subtype
+		}
+	}
+	if (!strExtn && strPath) {
+		const cleanPath = strPath.split('?')[0].split('#')[0]
+		const parsed = cleanPath.split('.').pop()?.toLowerCase() || ''
+		if (parsed && parsed !== cleanPath.toLowerCase() && /^[a-z0-9]{2,5}$/.test(parsed)) {
+			strExtn = parsed
+		}
+	}
+	if (!strExtn) strExtn = 'mp3'
+
+	const mimeType = AUDIO_MIME_MAP[strExtn] || `audio/${strExtn}`
+	const mediaTarget = `../media/bgm-${target._slideNum}-${target._relsMedia.length + 1}.${strExtn}`
+
+	// 1. 注册 audio 关系 + 2007/media 关系（OOXML 嵌入音频必需双关系）
+	const audioRelId = getNewRelId(target)
+	target._relsMedia.push({
+		path: strPath || `preencoded.${strExtn}`,
+		type: mimeType,
+		extn: strExtn,
+		data: strData || '',
+		rId: audioRelId,
+		Target: mediaTarget,
+	})
+
+	const mediaRelId = getNewRelId(target)
+	target._relsMedia.push({
+		path: strPath || `preencoded.${strExtn}`,
+		type: mimeType,
+		extn: strExtn,
+		data: strData || '',
+		rId: mediaRelId,
+		isDuplicate: Boolean(strPath && !strData),
+		Target: mediaTarget,
+	})
+
+	// 2. 注册透明封面图关系（PPT 要求音频 <p:pic> 必须具备有效 blip）
+	const coverRelId = getNewRelId(target)
+	target._relsMedia.push({
+		path: 'preencoded-bgm-cover.png',
+		type: 'image/png',
+		extn: 'png',
+		data: TRANSPARENT_COVER_PNG,
+		rId: coverRelId,
+		Target: `../media/image-bgm-cover-${target._slideNum}-${target._relsMedia.length + 1}.png`,
+	})
+
+	target._backgroundMusic = {
+		audioRelId,
+		mediaRelId,
+		coverRelId,
+		volume: typeof opt.volume === 'number' && Number.isFinite(opt.volume) ? opt.volume : DEFAULT_BGM_VOLUME,
+		loop: opt.loop !== false,
+		playAcrossSlides: opt.playAcrossSlides !== false,
+		hideAtShowing: opt.hideAtShowing !== false,
+	}
+}
+
 /**
  * Adds a background image or color to a slide definition.
  * @param {BackgroundProps} props - color string or an object with image definition
